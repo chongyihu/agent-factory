@@ -1,11 +1,20 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ENDPOINTS } from '../config';
 import { describeToolCall, runAgentTurn } from '../lib/agentLoop';
 import type { ApiMessage } from '../lib/anthropic';
+import { loadCapabilities, renderCustomTools, renderSkills } from '../lib/capabilities';
 import { mono, sans, theme } from '../lib/theme';
 import { executeTool, toolsForApi } from '../lib/tools';
-import { newKey, type AgentSession, type AgentSpec, type SidecarHealth, type TerminalLine } from '../lib/types';
+import {
+  EMPTY_CAPABILITIES,
+  newKey,
+  type AgentSession,
+  type AgentSpec,
+  type Capabilities,
+  type SidecarHealth,
+  type TerminalLine,
+} from '../lib/types';
 
 /** Tell the agent what machine it is actually standing on. */
 function environmentBrief(agent: AgentSpec, health: SidecarHealth | null): string {
@@ -14,6 +23,7 @@ function environmentBrief(agent: AgentSpec, health: SidecarHealth | null): strin
       ? `Windows shell (${health.shell})`
       : health.shell
     : 'the system shell';
+  const runtimes = health?.runtimes?.length ? health.runtimes.join(', ') : 'node';
   return `
 
 ## Your environment
@@ -21,6 +31,7 @@ function environmentBrief(agent: AgentSpec, health: SidecarHealth | null): strin
 Your tools execute for real on the user's machine.
 - Operating system: ${health?.platform ?? 'unknown'}
 - Shell for \`run_command\`: ${shell}
+- Script runtimes available for \`write_tool\`: ${runtimes}
 - Your working directory: ${agent.workspace}
 
 This directory is yours alone — no other agent shares it. Relative paths resolve against it, and \`run_command\` runs there by default. Prefer relative paths and keep your work inside it unless the user names somewhere else.`;
@@ -53,10 +64,21 @@ export default function TerminalAgent({
   );
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [caps, setCaps] = useState<Capabilities>(EMPTY_CAPABILITIES);
   const historyRef = useRef<ApiMessage[]>(initial?.history ?? []);
   const linesRef = useRef<TerminalLine[]>(lines);
   const scrollRef = useRef<ScrollView>(null);
   const inputRef = useRef<TextInput>(null);
+
+  // Show what this agent has taught itself, and keep it current.
+  useEffect(() => {
+    if (!agent?.built) return;
+    let alive = true;
+    loadCapabilities(agent.id).then((c) => alive && setCaps(c));
+    return () => {
+      alive = false;
+    };
+  }, [agent?.id, agent?.built]);
 
   const commit = useCallback((updater: (prev: TerminalLine[]) => TerminalLine[]) => {
     setLines((prev) => {
@@ -81,13 +103,28 @@ export default function TerminalAgent({
     historyRef.current = [...historyRef.current, { role: 'user', content: text }];
 
     try {
+      // Read skills and self-defined tools fresh, so anything the agent wrote
+      // on its previous turn is available on this one.
+      const current = await loadCapabilities(agent.id);
+      setCaps(current);
+
       const produced = await runAgentTurn({
         model: ENDPOINTS[agent.endpoint].model,
-        system: agent.system_prompt + environmentBrief(agent, health),
+        system:
+          agent.system_prompt +
+          environmentBrief(agent, health) +
+          renderSkills(current.skills) +
+          renderCustomTools(current.tools),
         messages: historyRef.current,
-        tools: toolsForApi(agent.tools),
+        tools: toolsForApi(agent.tools, current.tools),
         handleTool: (name, toolInput) =>
-          executeTool(name, toolInput, { agentId: agent.id, onPreview }),
+          executeTool(name, toolInput, {
+            agentId: agent.id,
+            onPreview,
+            onCapabilitiesChanged: () => {
+              loadCapabilities(agent.id).then(setCaps);
+            },
+          }),
         onEvent: (event) => {
           switch (event.type) {
             case 'text':
@@ -125,6 +162,7 @@ export default function TerminalAgent({
     } finally {
       setBusy(false);
       onPersist({ history: historyRef.current, lines: linesRef.current });
+      loadCapabilities(agent.id).then(setCaps);
       inputRef.current?.focus();
     }
   }, [input, busy, agent, health, addLine, commit, onPreview, onPersist]);
@@ -161,6 +199,13 @@ export default function TerminalAgent({
         <Text style={styles.headerTitle} numberOfLines={1}>
           {agent.name}
         </Text>
+        {(caps.skills.length > 0 || caps.tools.length > 0) && (
+          <Text style={styles.headerCaps}>
+            {caps.skills.length ? `${caps.skills.length} skill${caps.skills.length > 1 ? 's' : ''}` : ''}
+            {caps.skills.length && caps.tools.length ? ' · ' : ''}
+            {caps.tools.length ? `${caps.tools.length} own tool${caps.tools.length > 1 ? 's' : ''}` : ''}
+          </Text>
+        )}
         <Text style={styles.headerModel}>{ENDPOINTS[agent.endpoint].label}</Text>
       </View>
 
@@ -268,6 +313,7 @@ const styles = StyleSheet.create({
   dots: { flexDirection: 'row', gap: 6 },
   dot: { width: 10, height: 10, borderRadius: 5, opacity: 0.85 },
   headerTitle: { flex: 1, color: theme.text, fontFamily: mono, fontSize: 12 },
+  headerCaps: { color: theme.green, fontFamily: mono, fontSize: 10.5 },
   headerModel: { color: theme.magenta, fontFamily: mono, fontSize: 11 },
   scroll: { flex: 1 },
   scrollContent: { padding: 14, gap: 4 },

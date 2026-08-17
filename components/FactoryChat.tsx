@@ -11,9 +11,9 @@ import {
 import { FACTORY_MODEL } from '../config';
 import { runAgentTurn } from '../lib/agentLoop';
 import type { ApiMessage } from '../lib/anthropic';
-import { CREATE_AGENT_TOOL, factorySystemPrompt } from '../lib/factoryPrompt';
+import { CREATE_AGENT_TOOL, FACTORY_TOOLS, factorySystemPrompt } from '../lib/factoryPrompt';
 import { mono, sans, theme } from '../lib/theme';
-import { ALL_TOOL_NAMES, type ToolName } from '../lib/tools';
+import { ALL_TOOL_NAMES, executeTool, type ToolName } from '../lib/tools';
 import { newKey, type AgentSpec, type AgentSession, type Bubble } from '../lib/types';
 
 /** What Agent Factory produces. The name is not its to choose. */
@@ -81,7 +81,7 @@ export default function FactoryChat({
         model: FACTORY_MODEL,
         system: factorySystemPrompt(agent),
         messages: historyRef.current,
-        tools: [CREATE_AGENT_TOOL],
+        tools: [CREATE_AGENT_TOOL, ...FACTORY_TOOLS],
         onEvent: (event) => {
           if (event.type === 'text') {
             push({ key: newKey(), role: 'assistant', text: event.text.trim() });
@@ -90,6 +90,24 @@ export default function FactoryChat({
           }
         },
         handleTool: async (name, toolInput: any) => {
+          // Skills and tools the Factory writes go into the agent's folder, the
+          // same place the agent would write its own.
+          if (name === 'write_skill' || name === 'write_tool') {
+            const result = await executeTool(name, toolInput, {
+              agentId: agent.id,
+              onPreview: () => {},
+            });
+            push({
+              key: newKey(),
+              role: 'event',
+              text:
+                name === 'write_skill'
+                  ? `📄  skill: ${toolInput.name}`
+                  : `🔧  tool: ${toolInput.name}`,
+            });
+            return result;
+          }
+
           if (name !== 'create_agent') throw new Error(`Unknown tool: ${name}`);
 
           const tools = (toolInput.tools ?? []).filter((t: string) =>

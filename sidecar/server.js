@@ -18,7 +18,7 @@ const fs = require('fs/promises');
 const fsSync = require('fs');
 const path = require('path');
 const os = require('os');
-const { exec } = require('child_process');
+const { exec, execSync, spawn } = require('child_process');
 
 const PORT = Number(process.env.SIDECAR_PORT || 8787);
 const ROOT = path.resolve(__dirname, '..');
@@ -53,6 +53,26 @@ const EXEC_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_CHARS = 30_000;
 
 fsSync.mkdirSync(AGENTS_DIR, { recursive: true });
+
+/**
+ * Which interpreters custom tools can be written in. Node is always present
+ * (we are running on it); Python only if it is actually on PATH, so agents get
+ * told the truth rather than discovering it through a failed tool call.
+ */
+function detectPython() {
+  for (const candidate of ['python', 'python3']) {
+    try {
+      execSync(`${candidate} --version`, { stdio: 'ignore', timeout: 5000 });
+      return candidate;
+    } catch {
+      /* not this one */
+    }
+  }
+  return null;
+}
+
+const PYTHON_BIN = detectPython();
+const RUNTIMES = { node: process.execPath, ...(PYTHON_BIN ? { python: PYTHON_BIN } : {}) };
 
 const app = express();
 app.use(cors());
@@ -104,6 +124,55 @@ const agentDir = (id) => path.join(AGENTS_DIR, id);
 const specFile = (id) => path.join(agentDir(id), 'agent.json');
 const sessionFile = (id) => path.join(agentDir(id), 'session.json');
 const workspaceOf = (id) => path.join(agentDir(id), 'workspace');
+const skillsOf = (id) => path.join(agentDir(id), 'skills');
+const toolsOf = (id) => path.join(agentDir(id), 'tools');
+
+/** Skills are markdown with a small frontmatter block for name + description. */
+function parseSkill(slug, raw) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(raw);
+  const meta = {};
+  let body = raw;
+  if (match) {
+    body = raw.slice(match[0].length);
+    for (const line of match[1].split(/\r?\n/)) {
+      const kv = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line.trim());
+      if (kv) meta[kv[1].toLowerCase()] = kv[2].trim();
+    }
+  }
+  body = body.trim();
+  return {
+    slug,
+    name: meta.name || slug,
+    description: meta.description || '',
+    body,
+    chars: body.length,
+  };
+}
+
+function serializeSkill({ name, description, body }) {
+  return `---\nname: ${name}\ndescription: ${description ?? ''}\n---\n\n${String(body).trim()}\n`;
+}
+
+/** Read every skill and custom-tool manifest an agent owns. */
+async function readCapabilities(id) {
+  const skills = [];
+  const files = await fs.readdir(skillsOf(id)).catch(() => []);
+  for (const f of files.filter((f) => f.endsWith('.md')).sort()) {
+    const raw = await fs.readFile(path.join(skillsOf(id), f), 'utf8').catch(() => null);
+    if (raw != null) skills.push(parseSkill(f.replace(/\.md$/, ''), raw));
+  }
+
+  const tools = [];
+  const manifests = await fs.readdir(toolsOf(id)).catch(() => []);
+  for (const f of manifests.filter((f) => f.endsWith('.json')).sort()) {
+    const m = await readJson(path.join(toolsOf(id), f), null);
+    // A manifest without a runnable entry would surface to the model as a tool
+    // that always fails, so skip anything malformed.
+    if (m && m.name && m.entry && m.input_schema) tools.push(m);
+  }
+
+  return { skills, tools };
+}
 
 async function loadSpec(id) {
   const spec = await readJson(specFile(id), null);
@@ -144,6 +213,7 @@ app.get('/health', (_req, res) => {
     hostname: os.hostname(),
     // So the app can say "no key" plainly instead of surfacing a raw 401.
     hasApiKey: !!ANTHROPIC_API_KEY,
+    runtimes: Object.keys(RUNTIMES),
   });
 });
 
@@ -190,6 +260,8 @@ app.post(
     };
 
     await fs.mkdir(workspaceOf(id), { recursive: true });
+    await fs.mkdir(skillsOf(id), { recursive: true });
+    await fs.mkdir(toolsOf(id), { recursive: true });
     await writeJson(specFile(id), spec);
     await writeJson(sessionFile(id), { factory: null, terminal: null });
 
@@ -234,6 +306,157 @@ app.delete(
     if (!fsSync.existsSync(specFile(req.params.id))) throw new Error('No such agent.');
     await fs.rm(dir, { recursive: true, force: true });
     res.json({ ok: true });
+  })
+);
+
+// ------------------------------------------------- skills and custom tools --
+
+/** Built-in tool names a custom tool may not shadow. */
+const RESERVED_TOOL_NAMES = new Set([
+  'read_file',
+  'write_file',
+  'list_dir',
+  'run_command',
+  'fetch_url',
+  'preview_html',
+  'write_tool',
+  'write_skill',
+  'read_skill',
+  'create_agent',
+]);
+
+app.get(
+  '/agents/:id/capabilities',
+  route(async (req, res) => {
+    await loadSpec(req.params.id);
+    res.json(await readCapabilities(req.params.id));
+  })
+);
+
+app.post(
+  '/agents/:id/skills',
+  route(async (req, res) => {
+    const id = req.params.id;
+    await loadSpec(id);
+    const { name, description, body } = req.body ?? {};
+    if (!name || typeof name !== 'string') throw new Error('`name` is required.');
+    if (typeof body !== 'string' || !body.trim()) throw new Error('`body` is required.');
+
+    const slug = slugify(name);
+    await fs.mkdir(skillsOf(id), { recursive: true });
+    await fs.writeFile(
+      path.join(skillsOf(id), `${slug}.md`),
+      serializeSkill({ name, description, body }),
+      'utf8'
+    );
+    res.json({ slug, chars: body.trim().length });
+  })
+);
+
+app.post(
+  '/agents/:id/tools',
+  route(async (req, res) => {
+    const id = req.params.id;
+    await loadSpec(id);
+    const { name, description, input_schema, runtime = 'node', code } = req.body ?? {};
+
+    if (!/^[a-z][a-z0-9_]{0,47}$/.test(String(name ?? '')))
+      throw new Error(
+        'Tool `name` must be lower_snake_case, start with a letter, and be at most 48 characters.'
+      );
+    if (RESERVED_TOOL_NAMES.has(name))
+      throw new Error(`"${name}" is a built-in tool name — pick a different one.`);
+    if (!description) throw new Error('`description` is required.');
+    if (!input_schema || typeof input_schema !== 'object')
+      throw new Error('`input_schema` must be a JSON Schema object.');
+    if (typeof code !== 'string' || !code.trim()) throw new Error('`code` is required.');
+    if (!RUNTIMES[runtime])
+      throw new Error(
+        `Runtime "${runtime}" is not available here. Available: ${Object.keys(RUNTIMES).join(', ')}.`
+      );
+
+    const entry = `${name}.${runtime === 'python' ? 'py' : 'js'}`;
+    await fs.mkdir(toolsOf(id), { recursive: true });
+    await fs.writeFile(path.join(toolsOf(id), entry), code, 'utf8');
+    await writeJson(path.join(toolsOf(id), `${name}.json`), {
+      name,
+      description,
+      input_schema,
+      runtime,
+      entry,
+    });
+
+    console.log(`[tool] ${id} defined ${name} (${runtime})`);
+    res.json({ name, entry, runtime });
+  })
+);
+
+/**
+ * Run an agent-defined tool. The script receives its arguments as JSON on
+ * stdin and is expected to write its result to stdout; a non-zero exit turns
+ * into a tool error the model can read and react to.
+ */
+app.post(
+  '/tools/run',
+  route(async (req, res) => {
+    const { agentId, name, input } = req.body ?? {};
+    if (!agentId) throw new Error('`agentId` is required.');
+    const manifest = await readJson(path.join(toolsOf(agentId), `${name}.json`), null);
+    if (!manifest) throw new Error(`No such custom tool: ${name}`);
+
+    const bin = RUNTIMES[manifest.runtime];
+    if (!bin) throw new Error(`Runtime "${manifest.runtime}" is no longer available.`);
+
+    const scriptPath = path.join(toolsOf(agentId), manifest.entry);
+    if (!fsSync.existsSync(scriptPath))
+      throw new Error(`Tool "${name}" has no implementation at ${manifest.entry}.`);
+
+    const cwd = workspaceOf(agentId);
+    await fs.mkdir(cwd, { recursive: true });
+    console.log(`[tool] ${agentId} > ${name}`);
+
+    const result = await new Promise((resolve) => {
+      const child = spawn(bin, [scriptPath], { cwd, windowsHide: true });
+      let stdout = '';
+      let stderr = '';
+      let settled = false;
+
+      const timer = setTimeout(() => {
+        settled = true;
+        child.kill();
+        resolve({
+          code: 1,
+          stdout,
+          stderr: stderr + `\nTimed out after ${EXEC_TIMEOUT_MS / 1000}s.`,
+        });
+      }, EXEC_TIMEOUT_MS);
+
+      child.stdout.on('data', (d) => (stdout += d));
+      child.stderr.on('data', (d) => (stderr += d));
+      child.on('error', (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ code: 1, stdout, stderr: String(err?.message ?? err) });
+      });
+      child.on('close', (code) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ code: code ?? 0, stdout, stderr });
+      });
+
+      child.stdin.on('error', () => {
+        /* script may exit without reading stdin — not an error */
+      });
+      child.stdin.end(JSON.stringify(input ?? {}));
+    });
+
+    res.json({
+      code: result.code,
+      stdout: truncate(result.stdout),
+      stderr: truncate(result.stderr),
+    });
   })
 );
 
@@ -363,6 +586,7 @@ app.listen(PORT, '127.0.0.1', () => {
   console.log(`Agent Factory sidecar listening on http://127.0.0.1:${PORT}`);
   console.log(`  library: ${AGENTS_DIR}`);
   console.log(`  shell:   ${SHELL}`);
+  console.log(`  runtimes: ${Object.keys(RUNTIMES).join(', ')} (for agent-defined tools)`);
   console.log(`  mode:    unrestricted (local only)`);
   if (ANTHROPIC_API_KEY) {
     console.log(`  api key: found (…${ANTHROPIC_API_KEY.slice(-6)})`);

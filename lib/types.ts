@@ -32,7 +32,39 @@ export type SidecarHealth = {
   hostname: string;
   /** Whether ANTHROPIC_API_KEY was visible to the sidecar's environment. */
   hasApiKey: boolean;
+  /** Which script runtimes custom tools can be written in on this machine. */
+  runtimes: string[];
 };
+
+/** A skill: persistent instructions an agent (or the Factory) wrote for itself. */
+export type Skill = {
+  /** Filename slug, used by read_skill. */
+  slug: string;
+  name: string;
+  description: string;
+  body: string;
+  chars: number;
+};
+
+/**
+ * A tool an agent defined at runtime. The schema is handed to the model exactly
+ * like a built-in; the implementation is a script the sidecar executes.
+ */
+export type ToolManifest = {
+  name: string;
+  description: string;
+  input_schema: Record<string, any>;
+  runtime: 'node' | 'python';
+  entry: string;
+};
+
+/** Everything an agent has taught itself, read fresh at the start of each turn. */
+export type Capabilities = {
+  skills: Skill[];
+  tools: ToolManifest[];
+};
+
+export const EMPTY_CAPABILITIES: Capabilities = { skills: [], tools: [] };
 
 /** One message in the Agent Factory chat panel. */
 export type Bubble = {
