@@ -8,7 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { FACTORY_MODEL } from '../config';
+import { ENDPOINTS, FACTORY_MODEL, type Endpoint } from '../config';
 import { runAgentTurn } from '../lib/agentLoop';
 import type { ApiMessage } from '../lib/anthropic';
 import { CREATE_AGENT_TOOL, FACTORY_TOOLS, factorySystemPrompt } from '../lib/factoryPrompt';
@@ -36,12 +36,14 @@ export default function FactoryChat({
   agent,
   initial,
   onBuild,
+  onSetEndpoint,
   onPersist,
   onNew,
 }: {
   agent: AgentSpec | null;
   initial: AgentSession['factory'];
   onBuild: (build: BuildRequest) => Promise<void>;
+  onSetEndpoint: (endpoint: Endpoint) => Promise<void>;
   onPersist: (factory: AgentSession['factory']) => void;
   onNew: () => void;
 }) {
@@ -90,6 +92,27 @@ export default function FactoryChat({
           }
         },
         handleTool: async (name, toolInput: any) => {
+          // Tier changes must not go through create_agent: rebuilding would
+          // reset the agent's terminal. This only touches `endpoint`.
+          if (name === 'set_endpoint') {
+            const next = toolInput.endpoint as Endpoint;
+            if (!ENDPOINTS[next]) throw new Error(`Unknown endpoint: ${toolInput.endpoint}`);
+
+            if (agent.endpoint === next) {
+              return `"${agent.name}" is already on ${next} (${ENDPOINTS[next].model}). Nothing changed — tell the user it is already on that tier.`;
+            }
+
+            const from = agent.endpoint;
+            await onSetEndpoint(next);
+            push({
+              key: newKey(),
+              role: 'event',
+              text: `⇄  ${from} → ${next}${toolInput.reason ? ` — ${toolInput.reason}` : ''}`,
+            });
+
+            return `Switched "${agent.name}" from ${from} to ${next} (${ENDPOINTS[next].model}). Its conversation, workspace, skills and tools are untouched, and the change applies to its next message. Confirm this to the user in one or two sentences and name the tradeoff.`;
+          }
+
           // Skills and tools the Factory writes go into the agent's folder, the
           // same place the agent would write its own.
           if (name === 'write_skill' || name === 'write_tool') {
@@ -140,7 +163,7 @@ export default function FactoryChat({
       setBusy(false);
       persist();
     }
-  }, [input, busy, agent, push, onBuild, persist]);
+  }, [input, busy, agent, push, onBuild, onSetEndpoint, persist]);
 
   if (!agent) {
     return (

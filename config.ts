@@ -9,16 +9,23 @@
 /** The two selectable endpoints for generated agents. */
 export type Endpoint = 'oi/lite' | 'oi/standard';
 
-export const ENDPOINTS: Record<Endpoint, { model: string; label: string; blurb: string }> = {
+export const ENDPOINTS: Record<
+  Endpoint,
+  { model: string; label: string; blurb: string; tradeoff: string }
+> = {
   'oi/lite': {
     model: 'claude-haiku-4-5-20251001',
     label: 'oi/lite',
     blurb: 'Fastest & cheapest. Haiku 4.5.',
+    tradeoff:
+      'Lowest cost and fastest responses. Best for high-volume, mechanical, or tightly-specified work. Weaker at open-ended reasoning, design judgement and tricky debugging.',
   },
   'oi/standard': {
     model: 'claude-sonnet-5',
     label: 'oi/standard',
     blurb: 'Balanced default. Sonnet 5.',
+    tradeoff:
+      'Higher cost per message, materially stronger reasoning. Best for open-ended work, design taste, multi-step debugging and anything where a wrong answer is expensive.',
   },
 };
 

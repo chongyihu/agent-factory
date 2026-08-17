@@ -141,6 +141,12 @@ That's the difference from just handing an agent `run_command`: a shell one-line
 
 The endpoint is stored per agent in its `agent.json`, so it sticks when you switch away and back. Changing it applies to that agent's next message. Agent Factory itself always runs on Sonnet.
 
+You can switch tiers two ways: the radio buttons, or **just asking Agent Factory**. "I want to lower the agent cost" makes it call `set_endpoint` and move the agent to `oi/lite`; complaints about mistakes or quality move it back to `oi/standard`. It explains the tradeoff it just made.
+
+`set_endpoint` is deliberately separate from `create_agent`: rebuilding an agent resets its terminal, and changing a model tier should never cost you your session. The tool touches only the `endpoint` field, so the conversation, workspace, skills and tools all survive — `builtAt` is untouched, which is what keeps the terminal from remounting.
+
+The tier descriptions the Factory reasons about live in `ENDPOINTS[].tradeoff` in `config.ts`. They're written qualitatively rather than with dollar figures; if you want exact per-token pricing quoted in conversation, put it there.
+
 ## Layout of the code
 
 ```

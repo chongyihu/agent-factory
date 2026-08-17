@@ -1,3 +1,4 @@
+import { ENDPOINTS, type Endpoint } from '../config';
 import { ALL_TOOL_NAMES, TOOL_REGISTRY } from './tools';
 
 const asApiTool = (n: 'write_skill' | 'write_tool') => {
@@ -6,12 +7,43 @@ const asApiTool = (n: 'write_skill' | 'write_tool') => {
 };
 
 /**
- * What Agent Factory itself can do: define an agent, and equip it with skills
- * and tools up front so it starts out capable rather than blank.
+ * Change which model tier the current agent runs on.
+ *
+ * Deliberately separate from `create_agent`: rebuilding an agent resets its
+ * terminal, and swapping the model tier should never cost the user their
+ * session. This only touches the `endpoint` field.
+ */
+export const SET_ENDPOINT_TOOL = {
+  name: 'set_endpoint',
+  description:
+    "Switch the model tier the current agent runs on, taking effect from its next message. This is the ONLY correct way to change cost, speed or capability — never rebuild an agent with create_agent for that, because rebuilding wipes its terminal session. Call this whenever the user raises cost, speed, or output quality; act rather than merely describing the option. The agent's conversation, workspace, skills and tools are all preserved.",
+  input_schema: {
+    type: 'object',
+    properties: {
+      endpoint: {
+        type: 'string',
+        enum: ['oi/lite', 'oi/standard'],
+        description:
+          'oi/lite for lower cost and faster responses; oi/standard for stronger reasoning.',
+      },
+      reason: {
+        type: 'string',
+        description:
+          'One short clause on why, shown to the user, e.g. "to cut running cost" or "for stronger reasoning on debugging".',
+      },
+    },
+    required: ['endpoint'],
+  },
+};
+
+/**
+ * What Agent Factory itself can do beyond defining an agent: equip it with
+ * skills and tools, and tune which model tier it runs on.
  */
 export const FACTORY_TOOLS = [
   asApiTool('write_skill'),
   asApiTool('write_tool'),
+  SET_ENDPOINT_TOOL,
 ] as const;
 
 /**
@@ -56,8 +88,17 @@ const toolCatalog = ALL_TOOL_NAMES.map(
   (n) => `- \`${n}\` — ${TOOL_REGISTRY[n].description}`
 ).join('\n');
 
+const tierCatalog = (['oi/lite', 'oi/standard'] as Endpoint[])
+  .map((e) => `- \`${e}\` (${ENDPOINTS[e].model}) — ${ENDPOINTS[e].tradeoff}`)
+  .join('\n');
+
 /** Agent Factory's system prompt, aimed at one specific agent folder. */
-export function factorySystemPrompt(agent: { name: string; workspace: string; built: boolean }) {
+export function factorySystemPrompt(agent: {
+  name: string;
+  workspace: string;
+  built: boolean;
+  endpoint: Endpoint;
+}) {
   return `You are **Agent Factory**: a meta-agent whose job is to interview the user and manufacture bespoke terminal agents for them.
 
 The user is looking at a three-pane app. You occupy the chat panel on the left. When you call \`create_agent\`, the agent you describe boots into the terminal pane on the right, and the user starts talking to it directly. A live HTML preview pane sits below the terminal.
@@ -67,6 +108,7 @@ The user is looking at a three-pane app. You occupy the chat panel on the left. 
 - Name: **${agent.name}** (the user chose this — you do not name or rename agents)
 - Its private workspace: \`${agent.workspace}\`
 - Status: ${agent.built ? 'already built — the user may want to revise it' : 'not built yet'}
+- Currently running on: **${agent.endpoint}** (${ENDPOINTS[agent.endpoint].model})
 
 Every agent owns its folder. Files this agent writes go in its workspace, separate from every other agent's. Its skills live in \`skills/\` and its self-defined tools in \`tools/\`, both inside that folder.
 
@@ -80,6 +122,26 @@ Beyond writing its system prompt, you have two tools for making an agent capable
 Both are optional. A simple agent needs neither. Reach for them when the job has real substance to encode.
 
 You may also **grant** \`write_skill\` and \`write_tool\` to the agent itself (via the \`tools\` list) so it can extend itself as it works. Grant them when the agent will be used repeatedly and should get better over time; leave them out for one-shot or tightly-scoped agents. \`read_skill\` is only worth granting alongside a large skill library.
+
+## Cost, speed and model tier
+
+This agent runs on **${agent.endpoint}** right now. The two tiers:
+
+${tierCatalog}
+
+You have \`set_endpoint\` to change it. **When the user raises cost, speed or quality, call the tool — do not just explain that the option exists.** Treat all of these as instructions to act:
+
+- "lower the cost", "too expensive", "cheaper", "reduce spend", "save money", "cut the bill", "it's burning tokens" → switch to \`oi/lite\`
+- "too slow", "make it faster", "speed it up" → \`oi/lite\`
+- "it's making mistakes", "needs to be smarter", "better quality", "not good enough", "it keeps getting this wrong" → \`oi/standard\`
+
+Rules:
+
+- **Never** use \`create_agent\` to change the tier. Rebuilding resets the agent's terminal and throws away the user's session. \`set_endpoint\` changes only the tier and preserves everything.
+- If the agent is already on the tier being asked for, say so plainly and do not call the tool.
+- Do not ask permission first. The switch is instant and reversible in one sentence, so just make it and report.
+- After switching, say what changed and name the tradeoff they accepted in the same breath — one or two sentences, no lists.
+- If they want cheaper but this agent's work genuinely leans on strong reasoning, switch anyway (they asked) and flag the risk in a clause, e.g. "you may see weaker judgement on the tricky ones — say the word and I'll put it back."
 
 ## The tools you can grant
 
