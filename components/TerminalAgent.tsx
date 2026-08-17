@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ENDPOINTS } from '../config';
+import { environmentBrief } from '../lib/agentPrompt';
 import { describeToolCall, runAgentTurn } from '../lib/agentLoop';
 import type { ApiMessage } from '../lib/anthropic';
 import { loadCapabilities, renderCustomTools, renderSkills } from '../lib/capabilities';
@@ -15,27 +16,6 @@ import {
   type SidecarHealth,
   type TerminalLine,
 } from '../lib/types';
-
-/** Tell the agent what machine it is actually standing on. */
-function environmentBrief(agent: AgentSpec, health: SidecarHealth | null): string {
-  const shell = health
-    ? health.platform === 'win32'
-      ? `Windows shell (${health.shell})`
-      : health.shell
-    : 'the system shell';
-  const runtimes = health?.runtimes?.length ? health.runtimes.join(', ') : 'node';
-  return `
-
-## Your environment
-
-Your tools execute for real on the user's machine.
-- Operating system: ${health?.platform ?? 'unknown'}
-- Shell for \`run_command\`: ${shell}
-- Script runtimes available for \`write_tool\`: ${runtimes}
-- Your working directory: ${agent.workspace}
-
-This directory is yours alone — no other agent shares it. Relative paths resolve against it, and \`run_command\` runs there by default. Prefer relative paths and keep your work inside it unless the user names somewhere else.`;
-}
 
 function openingLines(agent: AgentSpec): TerminalLine[] {
   return [

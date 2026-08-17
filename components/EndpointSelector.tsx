@@ -57,8 +57,8 @@ export default function EndpointSelector({
 
       <Text style={styles.footnote}>
         {agent
-          ? `“${agent.name}” runs on ${ENDPOINTS[value].model}. Saved with the agent; applies to its next message.`
-          : 'Select an agent to set its model tier. Agent Factory itself always runs on Sonnet.'}
+          ? `“${agent.name}” runs on ${ENDPOINTS[value].label}. Saved with the agent; applies to its next message.`
+          : 'Select an agent to choose its tier. Agent Factory itself always runs on oi/standard.'}
       </Text>
     </View>
   );

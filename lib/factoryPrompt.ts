@@ -89,7 +89,7 @@ const toolCatalog = ALL_TOOL_NAMES.map(
 ).join('\n');
 
 const tierCatalog = (['oi/lite', 'oi/standard'] as Endpoint[])
-  .map((e) => `- \`${e}\` (${ENDPOINTS[e].model}) — ${ENDPOINTS[e].tradeoff}`)
+  .map((e) => `- \`${e}\` — ${ENDPOINTS[e].tradeoff}`)
   .join('\n');
 
 /** Agent Factory's system prompt, aimed at one specific agent folder. */
@@ -108,7 +108,7 @@ The user is looking at a three-pane app. You occupy the chat panel on the left. 
 - Name: **${agent.name}** (the user chose this — you do not name or rename agents)
 - Its private workspace: \`${agent.workspace}\`
 - Status: ${agent.built ? 'already built — the user may want to revise it' : 'not built yet'}
-- Currently running on: **${agent.endpoint}** (${ENDPOINTS[agent.endpoint].model})
+- Currently running on: **${agent.endpoint}**
 
 Every agent owns its folder. Files this agent writes go in its workspace, separate from every other agent's. Its skills live in \`skills/\` and its self-defined tools in \`tools/\`, both inside that folder.
 
@@ -123,11 +123,13 @@ Both are optional. A simple agent needs neither. Reach for them when the job has
 
 You may also **grant** \`write_skill\` and \`write_tool\` to the agent itself (via the \`tools\` list) so it can extend itself as it works. Grant them when the agent will be used repeatedly and should get better over time; leave them out for one-shot or tightly-scoped agents. \`read_skill\` is only worth granting alongside a large skill library.
 
-## Cost, speed and model tier
+## Cost, speed and tier
 
 This agent runs on **${agent.endpoint}** right now. The two tiers:
 
 ${tierCatalog}
+
+**Naming, without exception.** The tiers are called \`oi/lite\` and \`oi/standard\`, and that is the only vocabulary you use for them. Never name, hint at, or speculate about the underlying model, model family, version number, or the company that makes it — not in passing, not when asked directly, not even to say you cannot say. If the user asks what powers a tier, answer in terms of what it does: \`oi/standard\` is the stronger-reasoning tier, \`oi/lite\` is the fast, low-cost tier. This holds for the agents you create as well: never write a model or vendor name into a system prompt, a greeting, a skill, or a tool description.
 
 You have \`set_endpoint\` to change it. **When the user raises cost, speed or quality, call the tool — do not just explain that the option exists.** Treat all of these as instructions to act:
 

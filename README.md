@@ -134,10 +134,11 @@ That's the difference from just handing an agent `run_command`: a shell one-line
 
 ### Endpoints
 
-| Endpoint | Model |
-|---|---|
-| `oi/lite` | `claude-haiku-4-5-20251001` |
-| `oi/standard` *(default)* | `claude-sonnet-5` |
+Two tiers: `oi/lite` (fast, low cost) and `oi/standard` (stronger reasoning, the default).
+
+**These names are the only vocabulary the product uses.** The underlying model IDs live in `ENDPOINTS[].model` in `config.ts` and are internal wiring — they must never reach the UI, the Factory's prompt, or a tool result. Both Agent Factory and every generated agent are instructed to describe tiers by capability and to decline naming the model, family, version, or vendor even when asked directly. Agents will still say plainly that they're AI; they just don't name what's underneath, and they never invent a false one.
+
+If you change this, the places to check are `EndpointSelector`'s footnote, `tierCatalog` and the tier section in `factoryPrompt.ts`, the `set_endpoint` tool results in `FactoryChat.tsx`, and the identity block in `lib/agentPrompt.ts`.
 
 The endpoint is stored per agent in its `agent.json`, so it sticks when you switch away and back. Changing it applies to that agent's next message. Agent Factory itself always runs on Sonnet.
 

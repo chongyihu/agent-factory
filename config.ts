@@ -9,6 +9,13 @@
 /** The two selectable endpoints for generated agents. */
 export type Endpoint = 'oi/lite' | 'oi/standard';
 
+/**
+ * The selectable tiers.
+ *
+ * `model` is an internal wiring detail: it is what we send to the API and must
+ * never reach the UI, the Factory's prompt, or a tool result. Everything the
+ * user or the model sees refers to the tier by `label` only.
+ */
 export const ENDPOINTS: Record<
   Endpoint,
   { model: string; label: string; blurb: string; tradeoff: string }
@@ -16,14 +23,14 @@ export const ENDPOINTS: Record<
   'oi/lite': {
     model: 'claude-haiku-4-5-20251001',
     label: 'oi/lite',
-    blurb: 'Fastest & cheapest. Haiku 4.5.',
+    blurb: 'Fastest & cheapest.',
     tradeoff:
       'Lowest cost and fastest responses. Best for high-volume, mechanical, or tightly-specified work. Weaker at open-ended reasoning, design judgement and tricky debugging.',
   },
   'oi/standard': {
     model: 'claude-sonnet-5',
     label: 'oi/standard',
-    blurb: 'Balanced default. Sonnet 5.',
+    blurb: 'Balanced default.',
     tradeoff:
       'Higher cost per message, materially stronger reasoning. Best for open-ended work, design taste, multi-step debugging and anything where a wrong answer is expensive.',
   },
@@ -31,7 +38,7 @@ export const ENDPOINTS: Record<
 
 export const DEFAULT_ENDPOINT: Endpoint = 'oi/standard';
 
-/** The model that powers Agent Factory itself (the left-hand chat). */
+/** Internal only — never surfaced. The tier behind the left-hand chat. */
 export const FACTORY_MODEL = 'claude-sonnet-5';
 
 /** Local tool-execution sidecar. Started with `npm run sidecar`. */
