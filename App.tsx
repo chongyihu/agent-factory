@@ -299,7 +299,7 @@ const styles = StyleSheet.create({
   right: { flex: 1 },
   terminal: { flex: 1, minHeight: 200 },
   preview: { flex: 1, minHeight: 200, borderTopWidth: 1, borderTopColor: theme.border },
-  banner: { backgroundColor: '#3A2430', paddingHorizontal: 14, paddingVertical: 7 },
-  bannerError: { backgroundColor: '#40202A' },
+  banner: { backgroundColor: '#3A2612', paddingHorizontal: 14, paddingVertical: 7 },
+  bannerError: { backgroundColor: '#40200F' },
   bannerText: { color: theme.yellow, fontFamily: mono, fontSize: 11.5, lineHeight: 17 },
 });
