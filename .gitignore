@@ -30,7 +30,8 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
+# local env files — the API key lives here, never commit it
+.env
 .env*.local
 
 # typescript
@@ -39,3 +40,8 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# agent factory — the agent library is local state, not source
+agents/
+.tmpbuild/
+.tmpweb/

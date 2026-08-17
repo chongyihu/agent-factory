@@ -1,22 +1,31 @@
 {
-  "name": "scaffold",
+  "name": "agent-factory",
   "version": "1.0.0",
   "main": "index.ts",
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.71.0",
+    "@expo/metro-runtime": "~57.0.10",
+    "cors": "^2.8.5",
     "expo": "~57.0.13",
     "expo-status-bar": "~57.0.1",
+    "express": "^4.21.2",
     "react": "19.2.3",
-    "react-native": "0.86.2"
+    "react-dom": "19.2.3",
+    "react-native": "0.86.2",
+    "react-native-web": "^0.21.2"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "concurrently": "^9.1.2",
     "typescript": "~6.0.3"
   },
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "sidecar": "node sidecar/server.js",
+    "dev": "concurrently -n sidecar,web -c magenta,cyan \"npm:sidecar\" \"npm:web\""
   },
   "private": true
 }
