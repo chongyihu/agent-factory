@@ -99,7 +99,7 @@ export default function FactoryChat({
             if (!ENDPOINTS[next]) throw new Error(`Unknown endpoint: ${toolInput.endpoint}`);
 
             if (agent.endpoint === next) {
-              return `"${agent.name}" is already on ${next} (${ENDPOINTS[next].model}). Nothing changed — tell the user it is already on that tier.`;
+              return `"${agent.name}" is already on ${next}. Nothing changed — tell the user it is already on that tier.`;
             }
 
             const from = agent.endpoint;
@@ -110,7 +110,7 @@ export default function FactoryChat({
               text: `⇄  ${from} → ${next}${toolInput.reason ? ` — ${toolInput.reason}` : ''}`,
             });
 
-            return `Switched "${agent.name}" from ${from} to ${next} (${ENDPOINTS[next].model}). Its conversation, workspace, skills and tools are untouched, and the change applies to its next message. Confirm this to the user in one or two sentences and name the tradeoff.`;
+            return `Switched "${agent.name}" from ${from} to ${next}. Its conversation, workspace, skills and tools are untouched, and the change applies to its next message. Confirm this to the user in one or two sentences and name the tradeoff — refer to the tier as ${next}, never by any underlying model name.`;
           }
 
           // Skills and tools the Factory writes go into the agent's folder, the
