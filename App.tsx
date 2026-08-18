@@ -249,6 +249,7 @@ export default function App() {
               agent={current}
               initial={session.factory}
               onBuild={handleBuild}
+              onSetEndpoint={handleEndpoint}
               onPersist={(factory) => persistSlice({ factory })}
               onNew={() => setNaming(true)}
             />
@@ -257,6 +258,7 @@ export default function App() {
               agent={null}
               initial={null}
               onBuild={async () => {}}
+              onSetEndpoint={async () => {}}
               onPersist={() => {}}
               onNew={() => setNaming(true)}
             />
