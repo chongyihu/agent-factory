@@ -282,7 +282,7 @@ const styles = StyleSheet.create({
   userBubble: { backgroundColor: theme.accentDim, alignSelf: 'flex-end' },
   botBubble: { backgroundColor: theme.panelAlt, alignSelf: 'flex-start' },
   bubbleText: { color: theme.text, fontFamily: sans, fontSize: 14, lineHeight: 21 },
-  userBubbleText: { color: '#EAF0FF' },
+  userBubbleText: { color: '#FFEEDD' },
   event: {
     color: theme.green,
     fontFamily: mono,
