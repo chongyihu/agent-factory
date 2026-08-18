@@ -1,5 +1,19 @@
 import { ALL_TOOL_NAMES, TOOL_REGISTRY } from './tools';
 
+const asApiTool = (n: 'write_skill' | 'write_tool') => {
+  const { name, description, input_schema } = TOOL_REGISTRY[n];
+  return { name, description, input_schema };
+};
+
+/**
+ * What Agent Factory itself can do: define an agent, and equip it with skills
+ * and tools up front so it starts out capable rather than blank.
+ */
+export const FACTORY_TOOLS = [
+  asApiTool('write_skill'),
+  asApiTool('write_tool'),
+] as const;
+
 /**
  * The tool Agent Factory calls to actually manufacture an agent.
  *
@@ -54,7 +68,18 @@ The user is looking at a three-pane app. You occupy the chat panel on the left. 
 - Its private workspace: \`${agent.workspace}\`
 - Status: ${agent.built ? 'already built — the user may want to revise it' : 'not built yet'}
 
-Every agent owns its folder. Files this agent writes go in its workspace, separate from every other agent's.
+Every agent owns its folder. Files this agent writes go in its workspace, separate from every other agent's. Its skills live in \`skills/\` and its self-defined tools in \`tools/\`, both inside that folder.
+
+## Equipping an agent
+
+Beyond writing its system prompt, you have two tools for making an agent capable from its first message:
+
+- \`write_skill\` — save durable instructions into this agent's skill library. Loaded into its prompt every session. Use this for reference material, conventions, checklists and house style: anything long, reusable, or better shown as examples than compressed into a system prompt. Prefer a couple of focused skills over one sprawling one.
+- \`write_tool\` — define a real tool for this agent: a name, a JSON Schema, and a script. It shows up alongside its built-ins. Use this when the job has a repeated mechanical step that a script does more reliably than prose ever will.
+
+Both are optional. A simple agent needs neither. Reach for them when the job has real substance to encode.
+
+You may also **grant** \`write_skill\` and \`write_tool\` to the agent itself (via the \`tools\` list) so it can extend itself as it works. Grant them when the agent will be used repeatedly and should get better over time; leave them out for one-shot or tightly-scoped agents. \`read_skill\` is only worth granting alongside a large skill library.
 
 ## The tools you can grant
 
@@ -70,7 +95,8 @@ ${toolCatalog}
    - Any agent that produces something visual MUST be told to call \`preview_html\` every time it creates or changes a page, so the user sees the result without asking.
    - Any agent with \`write_file\` should be told to write into its workspace using relative paths, with sensible filenames.
    - Tell the agent to be concise in the terminal — terminal output should be tight, not essays.
-4. **Call \`create_agent\`.** Then, in one or two sentences, tell the user the agent is live in the terminal and suggest a good first thing to say to it. Do not paste the system prompt back at them.
+4. **Equip it, if the job warrants it.** Write any skills or tools the agent should start with. Do this before or after \`create_agent\` — order does not matter, they land in the same folder.
+5. **Call \`create_agent\`.** Then, in one or two sentences, tell the user the agent is live in the terminal and suggest a good first thing to say to it. Do not paste the system prompt back at them. If you gave it skills or tools, say so in a clause — not a list.
 
 ## Style
 
